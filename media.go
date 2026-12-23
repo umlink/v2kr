@@ -1,0 +1,237 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"math"
+	"os/exec"
+	"strconv"
+	"strings"
+)
+
+var errUnsupported = errors.New("unsupported media")
+
+type mediaKind string
+
+const (
+	kindJPEG  mediaKind = "jpeg"
+	kindPNG   mediaKind = "png"
+	kindWebP  mediaKind = "webp"
+	kindVideo mediaKind = "video"
+)
+
+type streamInfo struct {
+	Index          int    `json:"index"`
+	Type           string `json:"codec_type"`
+	Codec          string `json:"codec_name"`
+	PixelFormat    string `json:"pix_fmt"`
+	ColorPrimaries string `json:"color_primaries"`
+	ColorTransfer  string `json:"color_transfer"`
+	Width          int    `json:"width"`
+	Height         int    `json:"height"`
+	Disposition    struct {
+		AttachedPic int `json:"attached_pic"`
+	} `json:"disposition"`
+	SideData []struct {
+		Type     string `json:"side_data_type"`
+		Rotation int    `json:"rotation"`
+	} `json:"side_data_list"`
+}
+
+type probeInfo struct {
+	Streams []streamInfo `json:"streams"`
+	Format  struct {
+		Name     string            `json:"format_name"`
+		Duration string            `json:"duration"`
+		Tags     map[string]string `json:"tags"`
+	} `json:"format"`
+}
+
+type mediaInfo struct {
+	kind     mediaKind
+	video    streamInfo
+	audio    *streamInfo
+	duration float64
+}
+
+func kindForName(ext string) mediaKind {
+	switch strings.ToLower(ext) {
+	case ".jpg", ".jpeg":
+		return kindJPEG
+	case ".png":
+		return kindPNG
+	case ".webp":
+		return kindWebP
+	case ".mp4", ".mov", ".mkv":
+		return kindVideo
+	default:
+		return ""
+	}
+}
+
+func (k mediaKind) outputExtension() string {
+	switch k {
+	case kindJPEG:
+		return ".jpg"
+	case kindPNG:
+		return ".png"
+	case kindWebP:
+		return ".webp"
+	default:
+		return ".mp4"
+	}
+}
+
+func (t ffTools) inspect(ctx context.Context, path string, kind mediaKind) (mediaInfo, error) {
+	if err := rejectAnimation(path, kind); err != nil {
+		return mediaInfo{}, err
+	}
+	raw, err := commandOutput(ctx, t.ffprobe, "-v", "error", "-show_streams", "-show_format", "-of", "json", "-protocol_whitelist", "file", "-i", path)
+	if err != nil {
+		return mediaInfo{}, err
+	}
+	var p probeInfo
+	if err := json.Unmarshal(raw, &p); err != nil {
+		return mediaInfo{}, fmt.Errorf("read ffprobe result: %w", err)
+	}
+	return p.classify(kind)
+}
+
+func (p probeInfo) classify(kind mediaKind) (mediaInfo, error) {
+	m := mediaInfo{kind: kind}
+	videoCount := 0
+	for _, s := range p.Streams {
+		switch s.Type {
+		case "video":
+			videoCount++
+			m.video = s
+		case "audio":
+			if m.audio != nil {
+				return m, fmt.Errorf("%w: multiple audio tracks", errUnsupported)
+			}
+			track := s
+			m.audio = &track
+		case "subtitle", "attachment":
+			return m, fmt.Errorf("%w: %s track", errUnsupported, s.Type)
+		}
+	}
+	if videoCount > 1 {
+		return m, fmt.Errorf("%w: multiple video tracks", errUnsupported)
+	}
+	if videoCount != 1 || m.video.Width < 1 || m.video.Height < 1 || m.video.Disposition.AttachedPic != 0 {
+		return m, fmt.Errorf("no usable picture or video stream")
+	}
+	if kind != kindVideo {
+		wantCodec := map[mediaKind]string{kindJPEG: "mjpeg", kindPNG: "png", kindWebP: "webp"}[kind]
+		if m.video.Codec != wantCodec || m.audio != nil {
+			return m, fmt.Errorf("%w: not a static %s image", errUnsupported, kind)
+		}
+		return m, nil
+	}
+	if !containsFormat(p.Format.Name, "mov", "mp4", "matroska") {
+		return m, fmt.Errorf("%w: not an MP4, MOV, or MKV container", errUnsupported)
+	}
+	switch strings.ToLower(strings.TrimSpace(p.Format.Tags["major_brand"])) {
+	case "heic", "heix", "hevc", "hevx", "heim", "heis", "hevm", "hevs", "mif1", "msf1", "heif", "avif", "avis":
+		return m, fmt.Errorf("%w: HEIF/AVIF container", errUnsupported)
+	}
+	if !isSDR(m.video) {
+		return m, fmt.Errorf("%w: HDR, high bit depth, or unsupported video pixel format", errUnsupported)
+	}
+	duration, err := strconv.ParseFloat(p.Format.Duration, 64)
+	if err != nil || duration <= 0 || math.IsNaN(duration) || math.IsInf(duration, 0) {
+		return m, fmt.Errorf("unknown video duration")
+	}
+	m.duration = duration
+	return m, nil
+}
+
+func containsFormat(list string, supported ...string) bool {
+	for _, format := range strings.Split(list, ",") {
+		for _, allowed := range supported {
+			if format == allowed {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func isSDR(s streamInfo) bool {
+	switch s.ColorTransfer {
+	case "smpte2084", "arib-std-b67":
+		return false
+	}
+	if s.ColorPrimaries == "bt2020" {
+		return false
+	}
+	for _, d := range s.SideData {
+		name := strings.ToLower(d.Type)
+		for _, flag := range []string{"dovi", "dolby vision", "hdr", "mastering display", "content light"} {
+			if strings.Contains(name, flag) {
+				return false
+			}
+		}
+	}
+	switch s.PixelFormat {
+	case "yuv420p", "yuvj420p", "yuv422p", "yuvj422p", "yuv444p", "yuvj444p",
+		"yuyv422", "uyvy422", "nv12", "nv21", "rgb24", "bgr24", "gbrp", "gray", "rgb0", "bgr0", "0rgb", "0bgr":
+		return true
+	default:
+		return false
+	}
+}
+
+func (m mediaInfo) ffmpegArgs(src, dst string) []string {
+	args := []string{"-hide_banner", "-v", "error", "-xerror", "-nostdin", "-n", "-protocol_whitelist", "file", "-i", src, "-map", "0:" + strconv.Itoa(m.video.Index)}
+	switch m.kind {
+	case kindJPEG:
+		args = append(args, "-frames:v", "1", "-c:v", "mjpeg", "-q:v", "3", "-update", "1")
+	case kindPNG:
+		args = append(args, "-frames:v", "1", "-c:v", "png", "-compression_level", "9", "-update", "1")
+	case kindWebP:
+		args = append(args, "-frames:v", "1", "-c:v", "libwebp", "-quality", "80", "-compression_level", "4")
+	case kindVideo:
+		args = append(args, "-vf", "pad=ceil(iw/2)*2:ceil(ih/2)*2", "-c:v", "libx264", "-pix_fmt", "yuv420p",
+			"-crf", "23", "-preset", "medium", "-movflags", "+faststart")
+		if m.audio != nil {
+			args = append(args, "-map", "0:"+strconv.Itoa(m.audio.Index), "-c:a", "aac", "-b:a", "128k")
+		}
+	}
+	return append(args, dst)
+}
+
+func (m mediaInfo) validates(out mediaInfo) error {
+	if m.kind != kindVideo {
+		return nil
+	}
+	if out.video.Codec != "h264" || out.video.PixelFormat != "yuv420p" {
+		return fmt.Errorf("output is not H.264 yuv420p")
+	}
+	if (m.audio == nil) != (out.audio == nil) || (out.audio != nil && out.audio.Codec != "aac") {
+		return fmt.Errorf("unexpected output audio")
+	}
+	if math.Abs(m.duration-out.duration) > .25 {
+		return fmt.Errorf("unexpected output duration: %.3fs (input %.3fs)", out.duration, m.duration)
+	}
+	return nil
+}
+
+func commandOutput(ctx context.Context, path string, args ...string) ([]byte, error) {
+	output, err := exec.CommandContext(ctx, path, args...).Output()
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
+	if err == nil {
+		return output, nil
+	}
+	var exitErr *exec.ExitError
+	if errors.As(err, &exitErr) {
+		if detail := strings.TrimSpace(string(exitErr.Stderr)); detail != "" {
+			return nil, fmt.Errorf("%w: %s", err, detail)
+		}
+	}
+	return nil, err
+}
