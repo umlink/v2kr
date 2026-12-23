@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -220,5 +221,36 @@ func TestEncoderQualityMapping(t *testing.T) {
 				t.Errorf("%s quality=%d: want %s %s, got %v", tt.kind, quality, tt.flag, tt.values[i], args)
 			}
 		}
+	}
+}
+
+func TestFindPortableMediaTools(t *testing.T) {
+	base := t.TempDir()
+	exe := filepath.Join(base, "v2kr")
+	bin := filepath.Join(base, "bin")
+	if err := os.Mkdir(bin, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	findSystem := func(name string) (string, error) { return filepath.Join(base, "system", name), nil }
+	fallback, err := findToolsAt(exe, findSystem)
+	if err != nil || fallback.ffmpeg != filepath.Join(base, "system", "ffmpeg") {
+		t.Fatalf("PATH fallback = %+v, error %v", fallback, err)
+	}
+
+	ffmpeg, ffprobe := filepath.Join(bin, toolFilename("ffmpeg")), filepath.Join(bin, toolFilename("ffprobe"))
+	if err := os.WriteFile(ffmpeg, nil, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	neverFind := func(name string) (string, error) { t.Fatalf("unexpected PATH lookup for %s", name); return "", nil }
+	if _, err := findToolsAt(exe, neverFind); err == nil || !strings.Contains(err.Error(), "incomplete media bundle") {
+		t.Fatalf("incomplete bundle error = %v", err)
+	}
+	if err := os.WriteFile(ffprobe, nil, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	bundled, err := findToolsAt(exe, neverFind)
+	if err != nil || bundled.ffmpeg != ffmpeg || bundled.ffprobe != ffprobe {
+		t.Fatalf("portable tools = %+v, error %v", bundled, err)
 	}
 }

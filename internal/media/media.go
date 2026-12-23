@@ -6,8 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 )
@@ -256,6 +258,35 @@ type Processor struct {
 }
 
 func FindTools(lookPath func(string) (string, error)) (Processor, error) {
+	executable, _ := os.Executable()
+	if executable != "" {
+		if resolved, err := filepath.EvalSymlinks(executable); err == nil {
+			executable = resolved
+		}
+	}
+	return findToolsAt(executable, lookPath)
+}
+
+func findToolsAt(executable string, lookPath func(string) (string, error)) (Processor, error) {
+	if executable != "" {
+		bundle := filepath.Join(filepath.Dir(executable), "bin")
+		ffmpeg, ffprobe := filepath.Join(bundle, toolFilename("ffmpeg")), filepath.Join(bundle, toolFilename("ffprobe"))
+		hasFFmpeg, err := bundledToolExists(ffmpeg)
+		if err != nil {
+			return Processor{}, err
+		}
+		hasFFprobe, err := bundledToolExists(ffprobe)
+		if err != nil {
+			return Processor{}, err
+		}
+		if hasFFmpeg || hasFFprobe {
+			if !hasFFmpeg || !hasFFprobe {
+				return Processor{}, fmt.Errorf("incomplete media bundle at %s: keep both FFmpeg and ffprobe alongside v2kr", bundle)
+			}
+			return Processor{ffmpeg: ffmpeg, ffprobe: ffprobe}, nil
+		}
+	}
+
 	var tools Processor
 	for _, tool := range []struct {
 		name string
@@ -263,7 +294,7 @@ func FindTools(lookPath func(string) (string, error)) (Processor, error) {
 	}{{"ffmpeg", &tools.ffmpeg}, {"ffprobe", &tools.ffprobe}} {
 		path, err := lookPath(tool.name)
 		if err != nil {
-			return Processor{}, fmt.Errorf("%s not available on PATH: %w", tool.name, err)
+			return Processor{}, fmt.Errorf("%s not available on PATH: %w (use the portable v2kr release or install FFmpeg)", tool.name, err)
 		}
 		*tool.dest, err = filepath.Abs(path)
 		if err != nil {
@@ -271,4 +302,25 @@ func FindTools(lookPath func(string) (string, error)) (Processor, error) {
 		}
 	}
 	return tools, nil
+}
+
+func bundledToolExists(path string) (bool, error) {
+	info, err := os.Stat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if !info.Mode().IsRegular() || (runtime.GOOS != "windows" && info.Mode().Perm()&0o111 == 0) {
+		return false, fmt.Errorf("bundled media tool is not executable: %s", path)
+	}
+	return true, nil
+}
+
+func toolFilename(name string) string {
+	if runtime.GOOS == "windows" {
+		return name + ".exe"
+	}
+	return name
 }

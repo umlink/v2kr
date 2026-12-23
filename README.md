@@ -2,21 +2,31 @@
 
 Batch-compress photos and videos locally. v2kr writes only smaller copies and never overwrites originals or existing outputs.
 
-## Install on Windows x64
+## Install without extra software
 
-Download [`v2kr-windows-amd64.exe`](https://github.com/umlink/v2kr/releases/latest/download/v2kr-windows-amd64.exe) from GitHub Releases. No clone or Go installation is required. The matching [SHA-256 checksum file](https://github.com/umlink/v2kr/releases/latest/download/v2kr-windows-amd64.exe.sha256) lets you verify the download. FFmpeg and ffprobe are separate runtime dependencies. On Windows, install them with `winget install -e --id Gyan.FFmpeg --source winget`, then reopen PowerShell.
+Choose a portable ZIP from [GitHub Releases](https://github.com/umlink/v2kr/releases):
+
+| System | Download |
+| --- | --- |
+| Windows x64 | [`v2kr-windows-amd64.zip`](https://github.com/umlink/v2kr/releases/latest/download/v2kr-windows-amd64.zip) |
+| macOS Apple Silicon (M-series) | [`v2kr-macos-arm64.zip`](https://github.com/umlink/v2kr/releases/latest/download/v2kr-macos-arm64.zip) |
+| macOS Intel | [`v2kr-macos-amd64.zip`](https://github.com/umlink/v2kr/releases/latest/download/v2kr-macos-amd64.zip) |
+
+Verify the ZIP against the release's `SHA256SUMS`, then extract it. Keep the executable with its sibling `bin/` folder, which contains FFmpeg and ffprobe. Portable bundles do not require Go, Homebrew, another FFmpeg install or a PATH change. On macOS the bundle is not notarized; review any security prompt and keep system security protections enabled.
 
 ### Copy this to an AI assistant with terminal access
 
 ```text
-请在当前 Windows x64 电脑上安装 v2kr，不要克隆仓库，也不要安装 Go。
-1. 从 https://github.com/umlink/v2kr/releases 获取最新正式版的 v2kr-windows-amd64.exe 和同一版本的 v2kr-windows-amd64.exe.sha256。只从该官方仓库下载。用 PowerShell Get-FileHash -Algorithm SHA256 比对；不一致或缺少附件就停止并说明。
-2. 安装到 %LOCALAPPDATA%\v2kr\bin\v2kr.exe。将该目录追加到 Windows 用户 Path（不要覆盖原条目），并更新当前 PowerShell 的 Path。如果目标已有不同版本，先说明再替换。
-3. 检查 ffmpeg 和 ffprobe。任一缺失时执行 winget install -e --id Gyan.FFmpeg --source winget，必要时重开 PowerShell。
-4. 验证 ffmpeg -version、ffprobe -version、v2kr batch --help，并告诉我安装路径。不要扫描、压缩或修改我的媒体文件。
+请在这台电脑上安装 v2kr 的便携版。先识别 Windows x64、Mac Apple 芯片或 Mac Intel。
+1. 从 https://github.com/umlink/v2kr/releases 的同一个正式版本下载对应的 v2kr-windows-amd64.zip、v2kr-macos-arm64.zip 或 v2kr-macos-amd64.zip，以及 SHA256SUMS。先校验 ZIP；附件缺失或哈希不匹配就停止。
+2. 解压到用户可写目录，保留 v2kr 可执行文件和旁边的 bin 文件夹。Windows 建议 %LOCALAPPDATA%\v2kr，Mac 建议 ~/.local/opt/v2kr。不要克隆源码，不要装 Go、Homebrew 或另装 FFmpeg。
+3. 用可执行文件的完整路径执行 v2kr batch --help，并验证包内 ffmpeg 和 ffprobe 可用。已有不同版本时先说明，再替换。不要关闭系统安全保护，不要扫描或压缩我的媒体文件。
+4. 告诉我安装位置，以及如何在媒体目录里用完整路径运行 v2kr batch。如果系统阻拦或架构不支持，停下说明。
 ```
 
-Already have Go 1.23 or later? `go install github.com/umlink/v2kr@latest` is an alternative. Add Go's binary directory to PATH if needed. Your FFmpeg build needs the MJPEG, PNG, libwebp, libx264 and AAC encoders for the corresponding formats.
+Want just the small program? The [standalone Windows EXE](https://github.com/umlink/v2kr/releases/latest/download/v2kr-windows-amd64.exe) and `go install github.com/umlink/v2kr@latest` remain available. Those installs use your existing FFmpeg and ffprobe on PATH when the bundled pair is absent. Do not mix a single bundled tool with another installation.
+
+The portable build keeps FFmpeg and ffprobe as separate programs. The ZIP includes their license notices, and each release provides an archive containing the exact bundled media sources and build recipe. See [FFmpeg licensing](https://ffmpeg.org/legal.html).
 
 ## Run
 
