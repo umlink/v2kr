@@ -10,7 +10,7 @@ Keep the smaller copies. Leave your originals untouched.
 [![Build and release](https://github.com/umlink/v2kr/actions/workflows/release.yml/badge.svg?branch=main)](https://github.com/umlink/v2kr/actions/workflows/release.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-[Download](https://github.com/umlink/v2kr/releases) · [Quick start](#quick-start) · [Supported formats](#supported-formats) · [Install with an AI assistant](#install-with-an-ai-assistant)
+[Download](https://github.com/umlink/v2kr/releases) · [Quick start](#quick-start) · [CLI reference](#cli-reference) · [Supported formats](#supported-formats) · [Install with an AI assistant](#install-with-an-ai-assistant)
 
 </div>
 
@@ -25,11 +25,35 @@ v2kr batch --quality 65 --out ./compressed ./media
 
 These examples assume the executable is on PATH. You can also invoke it by its full path: use `& "C:\path\to\v2kr.exe" batch` in PowerShell or `"/path/to/v2kr" batch` on macOS.
 
-- Without an input path, v2kr scans the current directory, one level deep.
-- Without `--out`, it writes to a `v2kr/` subdirectory of the current directory, even if the input is elsewhere.
-- `--quality` accepts integers from **1 to 100** and defaults to **80**. Higher values retain more detail for JPEG, WebP, and H.264 video. PNG stays lossless; this option does not target a file size.
+## CLI reference
 
-If a file or executable named `v2kr` already occupies the default output path, choose another directory with `--out`.
+```text
+v2kr batch [--out OUTPUT_DIR] [--quality 1-100] [INPUT_DIR]
+v2kr batch --help
+```
+
+| Argument | Default | What it does |
+| --- | --- | --- |
+| `INPUT_DIR` | Current working directory | Scans one directory, not its subdirectories. Omit the argument or pass exactly one directory. Quote paths containing spaces. |
+| `--out OUTPUT_DIR` | `./v2kr/` | Writes smaller copies to this directory and creates it if needed. Relative paths are resolved from the current working directory, not from `INPUT_DIR`. The destination must be different from the input directory. |
+| `--quality N` | `80` | Accepts integers from `1` to `100`. Lower values favor smaller files; higher values favor detail for JPEG, WebP, and H.264 video. It is not a compression percentage, target size, or lossless switch. PNG is unaffected. |
+| `-h`, `--help` | — | Shows usage without scanning media or requiring FFmpeg. |
+
+**Put flags before `INPUT_DIR`.** If a file named `v2kr` already occupies the default output path, pick another path with `--out`.
+
+```sh
+# Compress the current directory; write results to ./v2kr/
+v2kr batch
+
+# Compress another directory; still write to ./v2kr/ in the current directory
+v2kr batch "./trip photos"
+
+# Favor smaller files and choose both directories
+v2kr batch --quality 60 --out "./compressed" "./trip photos"
+
+# Retain more detail; skip any result that is not smaller than the original
+v2kr batch --quality 90
+```
 
 ## Installation
 
