@@ -59,17 +59,17 @@ v2kr batch --quality 90
 
 ### Portable downloads
 
-Check the [release assets](https://github.com/umlink/v2kr/releases) for your platform. The standalone Windows EXE was published separately; if a release does not list the portable ZIP for your platform, use the standalone installation below.
+**Download one ZIP, extract it, and run v2kr.** The `v0.3.0` bundles include FFmpeg and ffprobe.
 
-| Platform | Portable archive |
+| Platform | Download |
 | --- | --- |
-| Windows x64 | `v2kr-windows-amd64.zip` |
-| macOS Apple Silicon | `v2kr-macos-arm64.zip` |
-| macOS Intel | `v2kr-macos-amd64.zip` |
+| Windows x64 | [Windows ZIP](https://github.com/umlink/v2kr/releases/download/v0.3.0/v2kr-windows-amd64.zip) |
+| macOS Apple Silicon | [Apple Silicon ZIP](https://github.com/umlink/v2kr/releases/download/v0.3.0/v2kr-macos-arm64.zip) |
+| macOS Intel | [Intel ZIP](https://github.com/umlink/v2kr/releases/download/v0.3.0/v2kr-macos-amd64.zip) |
 
-1. Download the matching ZIP and `SHA256SUMS` from the same release. Verify the ZIP before extracting it.
-2. Extract the ZIP to a directory you own. Keep the executable next to its `bin/` directory: that is where it finds the bundled FFmpeg and ffprobe.
-3. Run the executable with `batch --help` to check the installation. The portable package does not require Go, Homebrew, a separate FFmpeg installation, or a PATH change.
+Extract the ZIP into a directory you own. Keep the executable and its sibling `bin/` directory together. Run the executable with `batch --help` to confirm it starts. No Go, Homebrew, separate FFmpeg installation, or PATH changes are required.
+
+[SHA256SUMS](https://github.com/umlink/v2kr/releases/download/v0.3.0/SHA256SUMS) is available for manual verification; it is not needed to run v2kr. The AI installation instructions below fetch and check it automatically.
 
 The macOS portable binaries are not notarized. If macOS blocks execution, review the warning and keep system security protections enabled.
 
@@ -85,14 +85,24 @@ A standalone install needs both FFmpeg and ffprobe on PATH. The FFmpeg build mus
 
 ### Install with an AI assistant
 
-Copy this block into an AI assistant that can run commands on your computer:
+Copy the entire block into an AI assistant with terminal access. It downloads the ZIP and verifies it before installing; no manual checksum download is needed.
 
 ```text
-Install the v2kr portable release on this computer without cloning the repository.
-1. Detect the platform: Windows x64, macOS Apple Silicon, or macOS Intel. Get the matching v2kr portable ZIP and SHA256SUMS from the same official release at https://github.com/umlink/v2kr/releases. Stop if the artifact is missing, the architecture is unsupported, or the checksum does not match.
-2. Extract it into a user-owned location such as %LOCALAPPDATA%\v2kr on Windows or ~/.local/opt/v2kr on macOS. Keep the executable beside its bin directory. Do not install Go, Homebrew, or a separate copy of FFmpeg. Do not replace a different installed version without asking.
-3. Verify the bundled ffmpeg and ffprobe with -version, and run the full path to v2kr with batch --help. Do not bypass operating system security protections. Do not scan, compress, alter, or upload any media.
-4. Report the installation path and the exact command I can run from a media directory. If anything fails, explain what is blocking installation.
+Install the v2kr v0.3.0 portable release on this computer. Do not query the GitHub API, look up a newer release, or use a standalone EXE.
+
+1. Detect the operating system and CPU architecture, then download exactly one matching ZIP:
+   Windows x64: https://github.com/umlink/v2kr/releases/download/v0.3.0/v2kr-windows-amd64.zip
+   macOS Apple Silicon (arm64): https://github.com/umlink/v2kr/releases/download/v0.3.0/v2kr-macos-arm64.zip
+   macOS Intel (x64): https://github.com/umlink/v2kr/releases/download/v0.3.0/v2kr-macos-amd64.zip
+   If none matches, stop and explain.
+
+2. Download the ZIP and this checksum list into a new temporary folder:
+   https://github.com/umlink/v2kr/releases/download/v0.3.0/SHA256SUMS
+   Compute the ZIP's SHA-256 (Get-FileHash on Windows or shasum -a 256 on macOS). Compare it with the single SHA256SUMS entry for that exact ZIP filename. If a download fails, the entry is missing or duplicated, or the hashes differ, stop before extracting or running anything.
+
+3. Extract into a user-owned location such as %LOCALAPPDATA%\v2kr or ~/.local/opt/v2kr. Keep the executable, its sibling bin directory, and the packaged notices together. Ask before replacing an existing installation. Do not install Go, Homebrew, or additional media tools, and do not change PATH.
+
+4. Verify the bundled ffmpeg and ffprobe with -version and run v2kr by its full path with batch --help. Do not change system security settings or process any of my media. Remove only the temporary files created for this installation after verification, then report the installation path and the exact command I can use.
 ```
 
 ## Supported formats
