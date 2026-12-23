@@ -1,0 +1,71 @@
+package cli
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+
+	"github.com/umlink/v2kr/internal/media"
+)
+
+func Run(ctx context.Context, args []string, stdout, stderr io.Writer, lookPath func(string) (string, error)) int {
+	if len(args) > 0 && args[0] == "batch" {
+		args = args[1:]
+	}
+	flags := flag.NewFlagSet("v2kr batch", flag.ContinueOnError)
+	flags.SetOutput(stderr)
+	output := flags.String("out", "v2kr", "directory for smaller copies, relative to the current directory")
+	quality := flags.Int("quality", media.DefaultQuality, "quality from 1 to 100 (higher retains more detail; PNG unchanged)")
+	flags.Usage = func() {
+		fmt.Fprintln(flags.Output(), "Usage: v2kr batch [--out OUTPUT_DIR] [--quality 1-100] [INPUT_DIR]")
+		flags.PrintDefaults()
+	}
+	if err := flags.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
+		return 2
+	}
+	if flags.NArg() > 1 || *output == "" {
+		flags.Usage()
+		return 2
+	}
+	if *quality < 1 || *quality > 100 {
+		fmt.Fprintln(stderr, "--quality must be between 1 and 100")
+		return 2
+	}
+	tools, err := media.FindTools(lookPath)
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return 2
+	}
+	input := "."
+	if flags.NArg() == 1 {
+		input = flags.Arg(0)
+	}
+	result, err := tools.ProcessDirectory(ctx, input, *output, *quality, func(file media.FileResult) {
+		switch file.Status {
+		case media.Compressed:
+			fmt.Fprintf(stdout, "OK %q: %d B -> %d B\n", file.Name, file.Before, file.After)
+		case media.Skipped:
+			fmt.Fprintf(stdout, "SKIPPED %q: %v\n", file.Name, file.Err)
+		case media.Failed:
+			fmt.Fprintf(stderr, "FAILED %q: %v\n", file.Name, file.Err)
+		}
+	})
+	if result.Started {
+		fmt.Fprintf(stdout, "Compressed: %d | Skipped: %d | Failed: %d | Saved: %d B\n", result.Compressed, result.Skipped, result.Failed, result.Saved)
+	}
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+	}
+	if errors.Is(err, context.Canceled) {
+		return 130
+	}
+	if err != nil || result.Failed > 0 {
+		return 1
+	}
+	return 0
+}

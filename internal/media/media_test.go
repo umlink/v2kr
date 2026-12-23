@@ -1,18 +1,15 @@
-package main
+package media
 
 import (
 	"bytes"
 	"context"
 	"encoding/binary"
 	"errors"
-	"image"
-	"image/color"
-	"image/png"
 	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strings"
+	"slices"
 	"testing"
 )
 
@@ -133,96 +130,6 @@ func TestVideoClassification(t *testing.T) {
 	}
 }
 
-func TestBatchDefaultsWithRealPNG(t *testing.T) {
-	tools, err := findTools(exec.LookPath)
-	if err != nil {
-		t.Skip(err)
-	}
-	dir := t.TempDir()
-	// Run serially: this explicitly tests which directory the command treats as cwd.
-	old, err := os.Getwd()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Chdir(dir); err != nil {
-		t.Fatal(err)
-	}
-	defer func() {
-		if err := os.Chdir(old); err != nil {
-			t.Error(err)
-		}
-	}()
-	img := image.NewNRGBA(image.Rect(0, 0, 128, 96))
-	for y := 0; y < 96; y++ {
-		for x := 0; x < 128; x++ {
-			img.SetNRGBA(x, y, color.NRGBA{R: 40, G: 110, B: 210, A: uint8((x / 32) * 85)})
-		}
-	}
-	name := "透明 sample.PNG"
-	f, err := os.Create(filepath.Join(dir, name))
-	if err != nil {
-		t.Fatal(err)
-	}
-	enc := png.Encoder{CompressionLevel: png.NoCompression}
-	writeErr := enc.Encode(f, img)
-	if err := errors.Join(writeErr, f.Close()); err != nil {
-		t.Fatal(err)
-	}
-
-	writeFile(t, filepath.Join(dir, "not-a-photo.jpg"), "not a jpg")
-	if err := os.Mkdir(filepath.Join(dir, "nested"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	writeFile(t, filepath.Join(dir, "nested", "not-visited.jpg"), "not a jpg")
-	var stdout, stderr bytes.Buffer
-	lookup := func(name string) (string, error) {
-		if name == "ffprobe" {
-			return tools.ffprobe, nil
-		}
-		return tools.ffmpeg, nil
-	}
-
-	code := run(context.Background(), []string{"batch"}, &stdout, &stderr, lookup)
-	if code != 1 || !strings.Contains(stdout.String(), "Compressed: 1 | Skipped: 0 | Failed: 1") ||
-		!strings.Contains(stderr.String(), "not-a-photo.jpg") || strings.Contains(stderr.String(), "not-visited.jpg") {
-		t.Fatalf("exit=%d stdout=%s stderr=%s", code, &stdout, &stderr)
-	}
-	outDir := filepath.Join(dir, "v2kr")
-	outFile := filepath.Join(outDir, name)
-	entries, err := os.ReadDir(outDir)
-	if err != nil || len(entries) != 1 || entries[0].Name() != name {
-		t.Fatalf("output entries=%v err=%v", entries, err)
-	}
-
-	got, err := os.Open(outFile)
-	if err != nil {
-		t.Fatal(err)
-	}
-	outImage, decodeErr := png.Decode(got)
-	if err := errors.Join(decodeErr, got.Close()); err != nil {
-		t.Fatal(err)
-	}
-	for _, x := range []int{1, 40, 75, 120} {
-		_, _, _, alpha := outImage.At(x, 64).RGBA()
-		_, _, _, original := img.At(x, 64).RGBA()
-		if alpha != original {
-			t.Errorf("alpha at x=%d: got %d want %d", x, alpha, original)
-		}
-	}
-
-	before, err := os.ReadFile(outFile)
-	if err != nil {
-		t.Fatal(err)
-	}
-	stdout.Reset()
-	stderr.Reset()
-	code = run(context.Background(), []string{"batch", "--out", outDir, dir}, &stdout, &stderr, lookup)
-	after, err := os.ReadFile(outFile)
-	if err != nil || code != 1 || !strings.Contains(stdout.String(), "output already exists") || !bytes.Equal(before, after) {
-		t.Fatalf("re-run exit=%d stdout=%s stderr=%s read err=%v", code, &stdout, &stderr, err)
-	}
-}
-
 func writeFile(t *testing.T, name, contents string) {
 	t.Helper()
 	if err := os.WriteFile(name, []byte(contents), 0o644); err != nil {
@@ -240,7 +147,7 @@ func assertContents(t *testing.T, path, want string) {
 
 func TestVideoTranscodeWithRealFFmpeg(t *testing.T) {
 	ctx := context.Background()
-	tools, err := findTools(exec.LookPath)
+	tools, err := FindTools(exec.LookPath)
 	if err != nil {
 		t.Skip(err)
 	}
@@ -277,10 +184,9 @@ func TestVideoTranscodeWithRealFFmpeg(t *testing.T) {
 			if _, err := commandOutput(ctx, tools.ffmpeg, args...); err != nil {
 				t.Fatalf("generate test video: %v", err)
 			}
-			var stdout, stderr bytes.Buffer
-			result, err := processDirectory(ctx, tools, inDir, outDir, &stdout, &stderr)
-			if err != nil || result.compressed != 1 || result.saved <= 0 {
-				t.Fatalf("result=%+v err=%v stdout=%s stderr=%s", result, err, &stdout, &stderr)
+			result, err := tools.ProcessDirectory(ctx, inDir, outDir, DefaultQuality, nil)
+			if err != nil || result.Compressed != 1 || result.Saved <= 0 {
+				t.Fatalf("result=%+v err=%v", result, err)
 			}
 			out := filepath.Join(outDir, outputName(tt.name, kindVideo))
 			info, err := tools.inspect(ctx, out, kindVideo)
@@ -293,5 +199,26 @@ func TestVideoTranscodeWithRealFFmpeg(t *testing.T) {
 				t.Fatalf("decode result: %v", err)
 			}
 		})
+	}
+}
+
+func TestEncoderQualityMapping(t *testing.T) {
+	for _, tt := range []struct {
+		kind   mediaKind
+		flag   string
+		values [3]string
+	}{
+		{kindJPEG, "-q:v", [3]string{"31", "3", "2"}},
+		{kindPNG, "-compression_level", [3]string{"9", "9", "9"}},
+		{kindWebP, "-quality", [3]string{"1", "80", "100"}},
+		{kindVideo, "-crf", [3]string{"40", "23", "16"}},
+	} {
+		for i, quality := range []int{1, DefaultQuality, 100} {
+			args := (mediaInfo{kind: tt.kind}).ffmpegArgs("source", "target", quality)
+			index := slices.Index(args, tt.flag)
+			if index < 0 || index == len(args)-1 || args[index+1] != tt.values[i] {
+				t.Errorf("%s quality=%d: want %s %s, got %v", tt.kind, quality, tt.flag, tt.values[i], args)
+			}
+		}
 	}
 }

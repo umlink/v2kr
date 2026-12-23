@@ -1,4 +1,4 @@
-package main
+package media
 
 import (
 	"context"
@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"math"
 	"os/exec"
+	"path/filepath"
 	"strconv"
 	"strings"
 )
@@ -84,7 +85,7 @@ func (k mediaKind) outputExtension() string {
 	}
 }
 
-func (t ffTools) inspect(ctx context.Context, path string, kind mediaKind) (mediaInfo, error) {
+func (t Processor) inspect(ctx context.Context, path string, kind mediaKind) (mediaInfo, error) {
 	if err := rejectAnimation(path, kind); err != nil {
 		return mediaInfo{}, err
 	}
@@ -184,18 +185,31 @@ func isSDR(s streamInfo) bool {
 	}
 }
 
-func (m mediaInfo) ffmpegArgs(src, dst string) []string {
+const DefaultQuality = 80
+
+// The default maps to the original encoder settings. Interpolate on either
+// side so higher quality never asks either quantizer for more compression.
+func scaleQuality(quality, low, normal, high int) int {
+	if quality <= DefaultQuality {
+		const width = DefaultQuality - 1
+		return (low*(DefaultQuality-quality) + normal*(quality-1) + width/2) / width
+	}
+	const width = 100 - DefaultQuality
+	return (normal*(100-quality) + high*(quality-DefaultQuality) + width/2) / width
+}
+
+func (m mediaInfo) ffmpegArgs(src, dst string, quality int) []string {
 	args := []string{"-hide_banner", "-v", "error", "-xerror", "-nostdin", "-n", "-protocol_whitelist", "file", "-i", src, "-map", "0:" + strconv.Itoa(m.video.Index)}
 	switch m.kind {
 	case kindJPEG:
-		args = append(args, "-frames:v", "1", "-c:v", "mjpeg", "-q:v", "3", "-update", "1")
+		args = append(args, "-frames:v", "1", "-c:v", "mjpeg", "-q:v", strconv.Itoa(scaleQuality(quality, 31, 3, 2)), "-update", "1")
 	case kindPNG:
 		args = append(args, "-frames:v", "1", "-c:v", "png", "-compression_level", "9", "-update", "1")
 	case kindWebP:
-		args = append(args, "-frames:v", "1", "-c:v", "libwebp", "-quality", "80", "-compression_level", "4")
+		args = append(args, "-frames:v", "1", "-c:v", "libwebp", "-quality", strconv.Itoa(quality), "-compression_level", "4")
 	case kindVideo:
 		args = append(args, "-vf", "pad=ceil(iw/2)*2:ceil(ih/2)*2", "-c:v", "libx264", "-pix_fmt", "yuv420p",
-			"-crf", "23", "-preset", "medium", "-movflags", "+faststart")
+			"-crf", strconv.Itoa(scaleQuality(quality, 40, 23, 16)), "-preset", "medium", "-movflags", "+faststart")
 		if m.audio != nil {
 			args = append(args, "-map", "0:"+strconv.Itoa(m.audio.Index), "-c:a", "aac", "-b:a", "128k")
 		}
@@ -234,4 +248,27 @@ func commandOutput(ctx context.Context, path string, args ...string) ([]byte, er
 		}
 	}
 	return nil, err
+}
+
+type Processor struct {
+	ffmpeg  string
+	ffprobe string
+}
+
+func FindTools(lookPath func(string) (string, error)) (Processor, error) {
+	var tools Processor
+	for _, tool := range []struct {
+		name string
+		dest *string
+	}{{"ffmpeg", &tools.ffmpeg}, {"ffprobe", &tools.ffprobe}} {
+		path, err := lookPath(tool.name)
+		if err != nil {
+			return Processor{}, fmt.Errorf("%s not available on PATH: %w", tool.name, err)
+		}
+		*tool.dest, err = filepath.Abs(path)
+		if err != nil {
+			return Processor{}, err
+		}
+	}
+	return tools, nil
 }

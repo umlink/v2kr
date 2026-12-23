@@ -1,10 +1,9 @@
-package main
+package media
 
 import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -13,15 +12,29 @@ import (
 
 var errNotSmaller = errors.New("not smaller")
 
-type totals struct {
-	compressed int
-	skipped    int
-	failed     int
-	saved      int64
+type Status uint8
+
+const (
+	Compressed Status = iota
+	Skipped
+	Failed
+)
+
+type FileResult struct {
+	Name          string
+	Status        Status
+	Before, After int64
+	Err           error
 }
 
-func processDirectory(ctx context.Context, tools ffTools, input, output string, stdout, stderr io.Writer) (totals, error) {
-	var result totals
+type Totals struct {
+	Started                     bool
+	Compressed, Skipped, Failed int
+	Saved                       int64
+}
+
+func (t Processor) ProcessDirectory(ctx context.Context, input, output string, quality int, report func(FileResult)) (Totals, error) {
+	var result Totals
 	input, err := filepath.Abs(input)
 	if err != nil {
 		return result, err
@@ -48,11 +61,7 @@ func processDirectory(ctx context.Context, tools ffTools, input, output string, 
 	if os.SameFile(info, destInfo) {
 		return result, errors.New("input and output must be different directories")
 	}
-	defer func() {
-		fmt.Fprintf(stdout, "Compressed: %d | Skipped: %d | Failed: %d | Saved: %d B\n",
-			result.compressed, result.skipped, result.failed, result.saved)
-	}()
-
+	result.Started = true
 	for _, entry := range entries {
 		if err := ctx.Err(); err != nil {
 			return result, err
@@ -61,32 +70,39 @@ func processDirectory(ctx context.Context, tools ffTools, input, output string, 
 			continue
 		}
 		name := entry.Name()
+		file := FileResult{Name: name}
 		kind := kindForName(filepath.Ext(name))
 		switch {
 		case kind == "":
-			result.skipped++
-			fmt.Fprintf(stdout, "SKIPPED %q: unsupported extension\n", name)
+			file.Status, file.Err = Skipped, errors.New("unsupported extension")
 		case !entry.Type().IsRegular():
-			result.skipped++
-			fmt.Fprintf(stdout, "SKIPPED %q: not a regular file\n", name)
+			file.Status, file.Err = Skipped, errors.New("not a regular file")
 		default:
 			src := filepath.Join(input, name)
 			dst := filepath.Join(output, outputName(name, kind))
-			before, after, err := tools.compress(ctx, src, dst, kind)
+			file.Before, file.After, file.Err = t.compress(ctx, src, dst, kind, quality)
 			switch {
 			case ctx.Err() != nil:
 				return result, ctx.Err()
-			case err == nil:
-				result.compressed++
-				result.saved += before - after
-				fmt.Fprintf(stdout, "OK %q: %d B -> %d B\n", name, before, after)
-			case errors.Is(err, errUnsupported), errors.Is(err, errNotSmaller), errors.Is(err, fs.ErrExist):
-				result.skipped++
-				fmt.Fprintf(stdout, "SKIPPED %q: %v\n", name, err)
+			case file.Err == nil:
+				file.Status = Compressed
+			case errors.Is(file.Err, errUnsupported), errors.Is(file.Err, errNotSmaller), errors.Is(file.Err, fs.ErrExist):
+				file.Status = Skipped
 			default:
-				result.failed++
-				fmt.Fprintf(stderr, "FAILED %q: %v\n", name, err)
+				file.Status = Failed
 			}
+		}
+		switch file.Status {
+		case Compressed:
+			result.Compressed++
+			result.Saved += file.Before - file.After
+		case Skipped:
+			result.Skipped++
+		case Failed:
+			result.Failed++
+		}
+		if report != nil {
+			report(file)
 		}
 	}
 	return result, ctx.Err()
@@ -99,7 +115,7 @@ func outputName(name string, kind mediaKind) string {
 	return strings.TrimSuffix(name, filepath.Ext(name)) + ".mp4"
 }
 
-func (t ffTools) compress(ctx context.Context, src, dst string, kind mediaKind) (before, after int64, err error) {
+func (t Processor) compress(ctx context.Context, src, dst string, kind mediaKind, quality int) (before, after int64, err error) {
 	switch _, err := os.Lstat(dst); {
 	case err == nil:
 		return 0, 0, fmt.Errorf("%w: output already exists", fs.ErrExist)
@@ -126,7 +142,7 @@ func (t ffTools) compress(ctx context.Context, src, dst string, kind mediaKind) 
 		err = errors.Join(err, os.RemoveAll(dir))
 	}()
 	temp := filepath.Join(dir, "output"+kind.outputExtension())
-	if _, err := commandOutput(ctx, t.ffmpeg, input.ffmpegArgs(src, temp)...); err != nil {
+	if _, err := commandOutput(ctx, t.ffmpeg, input.ffmpegArgs(src, temp, quality)...); err != nil {
 		return 0, 0, err
 	}
 	info, err := os.Stat(temp)
