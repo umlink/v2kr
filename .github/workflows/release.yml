@@ -69,7 +69,7 @@ jobs:
           done
           export PATH="$media:$PATH"
           ffmpeg -hide_banner -encoders > "$RUNNER_TEMP/encoders.txt" 2>&1
-          for codec in libx264 libwebp ffv1; do grep -w "$codec" "$RUNNER_TEMP/encoders.txt"; done
+          for codec in png libx264 libwebp ffv1; do grep -w "$codec" "$RUNNER_TEMP/encoders.txt"; done
           go test -count=1 -v ./...
           go vet ./...
           area="$RUNNER_TEMP/portable smoke"
@@ -90,7 +90,7 @@ jobs:
           else
             rm "$source"
           fi
-          cp README.md "$RUNNER_TEMP/$BUNDLE/README.md"
+          cp README.md LICENSE "$RUNNER_TEMP/$BUNDLE/"
           (cd "$RUNNER_TEMP" && zip -qr "$out/$BUNDLE.zip" "$BUNDLE")
       - uses: actions/upload-artifact@v7
         with:
@@ -123,7 +123,7 @@ jobs:
           $env:Path = "$media;$env:Path"
           $encoders = ffmpeg -hide_banner -encoders 2>&1 | Out-String
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          foreach ($encoder in @("libx264", "libwebp", "ffv1")) {
+          foreach ($encoder in @("png", "libx264", "libwebp", "ffv1")) {
             if ($encoders -notmatch "\b$encoder\b") { throw "Missing encoder: $encoder" }
           }
           go test -count=1 -v ./...

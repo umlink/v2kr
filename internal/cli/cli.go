@@ -18,8 +18,9 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer, lookPath 
 	flags.SetOutput(stderr)
 	output := flags.String("out", "v2kr", "directory for smaller copies, relative to the current directory")
 	quality := flags.Int("quality", media.DefaultQuality, "quality from 1 to 100 (higher retains more detail; PNG unchanged)")
+	flags.IntVar(quality, "q", media.DefaultQuality, "alias for --quality")
 	flags.Usage = func() {
-		fmt.Fprintln(flags.Output(), "Usage: v2kr batch [--out OUTPUT_DIR] [--quality 1-100] [INPUT_DIR]")
+		fmt.Fprintln(flags.Output(), "Usage: v2kr batch [--out OUTPUT_DIR] [--quality 1-100 | -q 1-100] [INPUT_DIR]")
 		flags.PrintDefaults()
 	}
 	if err := flags.Parse(args); err != nil {

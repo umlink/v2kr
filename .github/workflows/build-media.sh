@@ -6,6 +6,8 @@ readonly FFMPEG_VERSION=9.1
 readonly FFMPEG_SHA256=1a4d394ae63d190a526cd052eb4415c156b5c5e2df37efab41a7de0b8fde2433
 readonly WEBP_VERSION=1.6.0
 readonly WEBP_SHA256=e4ab7009bf0629fd11982d4c2aa83964cf244cffba7347ecd39019a9e38c4564
+readonly ZLIB_VERSION=1.4
+readonly ZLIB_SHA256=02dd159783677a749c04adbdd02b55b8a2bcc7e054f51b76b549199a916ad584
 readonly X264_REVISION=b35605ace3ddf7c1a5d67a2eb553f034aef41d55
 readonly X264_REPOSITORY=https://github.com/mirror/x264.git
 readonly X264_UPSTREAM=https://code.videolan.org/videolan/x264
@@ -92,15 +94,20 @@ mkdir -p -- "$prefix" "$src" "$stage/bin" "$stage/licenses" "$src_bundle"
 
 ffmpeg_url="https://ffmpeg.org/releases/ffmpeg-$FFMPEG_VERSION.tar.xz"
 webp_url="https://storage.googleapis.com/downloads.webmproject.org/releases/webp/libwebp-$WEBP_VERSION.tar.gz"
+zlib_url="https://zlib.net/zlib-$ZLIB_VERSION.tar.gz"
 ffmpeg_tar="$src_bundle/ffmpeg-$FFMPEG_VERSION.tar.xz"
 webp_tar="$src_bundle/libwebp-$WEBP_VERSION.tar.gz"
+zlib_tar="$src_bundle/zlib-$ZLIB_VERSION.tar.gz"
 x264_tar="$src_bundle/x264-$X264_REVISION.tar.gz"
 download "$FFMPEG_SHA256" "$ffmpeg_url" "$ffmpeg_tar"
 download "$WEBP_SHA256" "$webp_url" "$webp_tar"
+download "$ZLIB_SHA256" "$zlib_url" "$zlib_tar"
+tar -xf "$zlib_tar" -C "$src"
 tar -xf "$ffmpeg_tar" -C "$src"
 tar -xf "$webp_tar" -C "$src"
 ffmpeg_src="$src/ffmpeg-$FFMPEG_VERSION"
 webp_src="$src/libwebp-$WEBP_VERSION"
+zlib_src="$src/zlib-$ZLIB_VERSION"
 x264_src="$src/x264"
 git init --quiet "$x264_src"
 git -C "$x264_src" -c fetch.fsckObjects=true fetch --quiet --no-tags --depth=1 "$X264_REPOSITORY" "$X264_REVISION"
@@ -115,14 +122,29 @@ webp_flags=(--prefix="$prefix" --libdir="$prefix/lib" --enable-static --disable-
   --disable-gl --disable-sdl --disable-png --disable-jpeg --disable-tiff --disable-gif)
 ffmpeg_flags=(--prefix="$prefix" --libdir="$prefix/lib" --pkg-config=pkg-config --pkg-config-flags=--static
   --disable-autodetect --disable-network --disable-shared --enable-static
-  --enable-gpl --enable-libx264 --enable-libwebp --disable-ffplay --disable-doc --disable-debug)
+  --enable-gpl --enable-libx264 --enable-libwebp --enable-zlib --extra-cflags="-I$prefix/include" --disable-ffplay --disable-doc --disable-debug)
 if [[ "$platform" == windows ]]; then
   x264_flags+=(--host="$triplet" --cross-prefix="$triplet-")
   webp_flags+=(--host="$triplet")
   ffmpeg_flags+=(--arch=x86_64 --target-os=mingw32 --enable-cross-compile --cross-prefix="$triplet-"
-    --cc="$CC" --cxx="$CXX" --extra-ldflags=-static)
+    --enable-w32threads --disable-pthreads --cc="$CC" --cxx="$CXX" --extra-ldflags="-L$prefix/lib -static")
+else
+  ffmpeg_flags+=(--extra-ldflags="-L$prefix/lib")
 fi
 
+(
+  cd -- "$zlib_src"
+  if [[ "$platform" == windows ]]; then
+    make -f win32/Makefile.gcc -j"$jobs" PREFIX="$triplet-" CC="$CC" AR="$AR" libz.a
+    mkdir -p "$prefix/include" "$prefix/lib"
+    install -m 644 zlib.h zconf.h "$prefix/include/"
+    install -m 644 libz.a "$prefix/lib/"
+  else
+    ./configure --static --prefix="$prefix"
+    make -j"$jobs"
+    make install
+  fi
+)
 (
   cd -- "$x264_src"
   ./configure "${x264_flags[@]}"
@@ -174,6 +196,7 @@ install -m 644 "$ffmpeg_src/LICENSE.md" "$stage/licenses/FFmpeg-LICENSE.md"
 install -m 644 "$x264_src/COPYING" "$stage/licenses/x264-COPYING.txt"
 install -m 644 "$webp_src/COPYING" "$stage/licenses/libwebp-COPYING.txt"
 install -m 644 "$webp_src/PATENTS" "$stage/licenses/libwebp-PATENTS.txt"
+install -m 644 "$zlib_src/LICENSE" "$stage/licenses/zlib-LICENSE.txt"
 cp -- "$script_path" "$src_bundle/build-media.sh"
 cat > "$src_bundle/SOURCES.txt" <<EOF
 Corresponding source for the bundled FFmpeg and ffprobe, built by v2kr.
@@ -181,6 +204,8 @@ FFmpeg $FFMPEG_VERSION: $ffmpeg_url
 SHA-256: $FFMPEG_SHA256
 libwebp $WEBP_VERSION: $webp_url
 SHA-256: $WEBP_SHA256
+zlib $ZLIB_VERSION: $zlib_url
+SHA-256: $ZLIB_SHA256
 x264 revision: $X264_REVISION
 Upstream: $X264_UPSTREAM
 Git mirror used to fetch the verified commit: $X264_REPOSITORY
@@ -189,6 +214,7 @@ EOF
 cp -- "$src_bundle/SOURCES.txt" "$stage/licenses/SOURCES.txt"
 {
   printf 'Platform: %s\nArchitecture: %s\n' "$platform" "$arch"
+  printf 'zlib: static\n'
   printf 'FFmpeg flags:'; printf ' %s' "${ffmpeg_flags[@]}"; printf '\n'
   printf 'libwebp flags:'; printf ' %s' "${webp_flags[@]}"; printf '\n'
   printf 'x264 flags:'; printf ' %s' "${x264_flags[@]}"; printf '\n'

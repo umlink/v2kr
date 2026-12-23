@@ -28,7 +28,7 @@ These examples assume the executable is on PATH. You can also invoke it by its f
 ## CLI reference
 
 ```text
-v2kr batch [--out OUTPUT_DIR] [--quality 1-100] [INPUT_DIR]
+v2kr batch [--out OUTPUT_DIR] [--quality 1-100 | -q 1-100] [INPUT_DIR]
 v2kr batch --help
 ```
 
@@ -36,7 +36,7 @@ v2kr batch --help
 | --- | --- | --- |
 | `INPUT_DIR` | Current working directory | Scans one directory, not its subdirectories. Omit the argument or pass exactly one directory. Quote paths containing spaces. |
 | `--out OUTPUT_DIR` | `./v2kr/` | Writes smaller copies to this directory and creates it if needed. Relative paths are resolved from the current working directory, not from `INPUT_DIR`. The destination must be different from the input directory. |
-| `--quality N` | `80` | Accepts integers from `1` to `100`. Lower values favor smaller files; higher values favor detail for JPEG, WebP, and H.264 video. It is not a compression percentage, target size, or lossless switch. PNG is unaffected. |
+| `--quality N`, `-q N`, `--q N` | `80` | Accepts integers from `1` to `100`. Lower values favor smaller files; higher values favor detail for JPEG, WebP, and H.264 video. It is not a compression percentage, target size, or lossless switch. PNG is unaffected. |
 | `-h`, `--help` | — | Shows usage without scanning media or requiring FFmpeg. |
 
 **Put flags before `INPUT_DIR`.** If a file named `v2kr` already occupies the default output path, pick another path with `--out`.
@@ -49,7 +49,7 @@ v2kr batch
 v2kr batch "./trip photos"
 
 # Favor smaller files and choose both directories
-v2kr batch --quality 60 --out "./compressed" "./trip photos"
+v2kr batch -q 60 --out "./compressed" "./trip photos"
 
 # Retain more detail; skip any result that is not smaller than the original
 v2kr batch --quality 90

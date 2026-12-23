@@ -92,7 +92,7 @@ func TestBatchDefaultsWithRealPNG(t *testing.T) {
 	}
 	stdout.Reset()
 	stderr.Reset()
-	code = Run(context.Background(), []string{"batch", "--out", outDir, dir}, &stdout, &stderr, exec.LookPath)
+	code = Run(context.Background(), []string{"batch", "--q", "65", "--out", outDir, dir}, &stdout, &stderr, exec.LookPath)
 	after, err := os.ReadFile(outFile)
 	if err != nil || code != 1 || !strings.Contains(stdout.String(), "output already exists") || !bytes.Equal(before, after) {
 		t.Fatalf("re-run exit=%d stdout=%s stderr=%s read err=%v", code, &stdout, &stderr, err)
@@ -110,6 +110,7 @@ func TestInvalidQualityFailsBeforeLookingUpTools(t *testing.T) {
 	for _, args := range [][]string{
 		{"--quality", "0"}, {"--quality", "-1"}, {"--quality", "101"},
 		{"--quality", "bad"}, {"--quality"}, {"--quality="},
+		{"-q", "0"}, {"--q", "101"}, {"-q"}, {"--q="},
 	} {
 		var stderr bytes.Buffer
 		lookup := func(string) (string, error) {
@@ -118,6 +119,25 @@ func TestInvalidQualityFailsBeforeLookingUpTools(t *testing.T) {
 		}
 		if code := Run(context.Background(), args, &bytes.Buffer{}, &stderr, lookup); code != 2 || !strings.Contains(stderr.String(), "quality") {
 			t.Fatalf("args=%v exit=%d stderr=%s", args, code, &stderr)
+		}
+	}
+}
+
+func TestQualityAliases(t *testing.T) {
+	for _, args := range [][]string{
+		{"-q", "65"},
+		{"--q", "65"},
+		{"-q=65"},
+		{"--quality", "0", "--q", "80"},
+	} {
+		var stderr bytes.Buffer
+		looked := false
+		code := Run(context.Background(), args, &bytes.Buffer{}, &stderr, func(string) (string, error) {
+			looked = true
+			return "", errors.New("test stops before media processing")
+		})
+		if code != 2 || !looked {
+			t.Fatalf("args=%v exit=%d did not reach tool lookup: %s", args, code, &stderr)
 		}
 	}
 }
