@@ -15,12 +15,12 @@ import (
 // compressed/skipped/failed mirror the CLI outcomes; canceled marks files
 // that a stopped batch never produced.
 const (
-	statusPending   = "pending"
-	statusRunning   = "running"
+	statusPending    = "pending"
+	statusRunning    = "running"
 	statusCompressed = "compressed"
-	statusSkipped   = "skipped"
-	statusFailed    = "failed"
-	statusCanceled  = "canceled"
+	statusSkipped    = "skipped"
+	statusFailed     = "failed"
+	statusCanceled   = "canceled"
 )
 
 type jobFile struct {
@@ -50,16 +50,16 @@ type fileProcessor interface {
 }
 
 type jobState struct {
-	Running        bool   `json:"running"`
-	CancelRequested bool  `json:"cancelRequested"`
-	Finished       bool   `json:"finished"`
-	WasCanceled    bool   `json:"wasCanceled"`
-	CurrentID      string `json:"currentId"`
-	Files          []jobFile `json:"files"`
-	Totals         jobTotals `json:"totals"`
-	Quality        int    `json:"quality"`
-	Preset         string `json:"preset"`
-	OutputDir      string `json:"outputDir"`
+	Running         bool      `json:"running"`
+	CancelRequested bool      `json:"cancelRequested"`
+	Finished        bool      `json:"finished"`
+	WasCanceled     bool      `json:"wasCanceled"`
+	CurrentID       string    `json:"currentId"`
+	Files           []jobFile `json:"files"`
+	Totals          jobTotals `json:"totals"`
+	Quality         int       `json:"quality"`
+	Preset          string    `json:"preset"`
+	OutputDir       string    `json:"outputDir"`
 }
 
 // start validates the batch preconditions and launches the compression

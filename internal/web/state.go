@@ -59,22 +59,22 @@ type appState struct {
 	tools    fileProcessor
 	toolsErr error
 
-	dialog  chan struct{}
-	job     *jobState
+	dialog    chan struct{}
+	job       *jobState
 	jobCancel context.CancelFunc
-	jobDone chan struct{}
-	quitMu  sync.Mutex
+	jobDone   chan struct{}
+	quitMu    sync.Mutex
 }
 
 func newState(tools fileProcessor, toolsErr error) *appState {
 	return &appState{
-		keys:    make(map[string]struct{}),
-		quality: media.DefaultQuality,
-		preset:  media.DefaultVideoPreset,
-		tools:   tools,
+		keys:     make(map[string]struct{}),
+		quality:  media.DefaultQuality,
+		preset:   media.DefaultVideoPreset,
+		tools:    tools,
 		toolsErr: toolsErr,
-		dialog:  make(chan struct{}, 1),
-		jobDone: make(chan struct{}),
+		dialog:   make(chan struct{}, 1),
+		jobDone:  make(chan struct{}),
 	}
 }
 
@@ -464,26 +464,27 @@ type toolsState struct {
 }
 
 // snapshot is the full page state; the front end polls it while a batch runs
-// and on every list edit. It is a deep copy taken under the state lock.
+// and on every list edit. It is a deep copy taken under the state lock, so the
+// caller may read it after the lock is released (e.g. while JSON-encoding).
 type snapshot struct {
-	Revision       uint64       `json:"revision"`
-	Candidates     []*Candidate `json:"candidates"`
-	CheckedCount   int          `json:"checkedCount"`
-	CheckedSize    int64        `json:"checkedSize"`
-	OutputDir      string       `json:"outputDir"`
-	OutputExplicit bool         `json:"outputExplicit"`
-	Quality        int          `json:"quality"`
-	Preset         string       `json:"preset"`
-	Tools          toolsState   `json:"tools"`
-	Job            *jobState    `json:"job"`
-	DialogBusy     bool         `json:"dialogBusy"`
+	Revision       uint64      `json:"revision"`
+	Candidates     []Candidate `json:"candidates"`
+	CheckedCount   int         `json:"checkedCount"`
+	CheckedSize    int64       `json:"checkedSize"`
+	OutputDir      string      `json:"outputDir"`
+	OutputExplicit bool        `json:"outputExplicit"`
+	Quality        int         `json:"quality"`
+	Preset         string      `json:"preset"`
+	Tools          toolsState  `json:"tools"`
+	Job            *jobState   `json:"job"`
+	DialogBusy     bool        `json:"dialogBusy"`
 }
 
 func (a *appState) snapshot() snapshot {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	s := snapshot{
-		Candidates:     make([]*Candidate, len(a.candidates)),
+		Candidates:     make([]Candidate, len(a.candidates)),
 		OutputExplicit: a.output != "",
 		Quality:        a.quality,
 		Preset:         a.preset,
@@ -493,8 +494,8 @@ func (a *appState) snapshot() snapshot {
 		},
 		DialogBusy: len(a.dialog) > 0,
 	}
-	copy(s.Candidates, a.candidates)
-	for _, c := range a.candidates {
+	for i, c := range a.candidates {
+		s.Candidates[i] = *c
 		if c.Checked {
 			s.CheckedCount++
 			s.CheckedSize += c.Size
