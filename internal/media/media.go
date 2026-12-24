@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -34,6 +35,7 @@ type streamInfo struct {
 	ColorTransfer  string `json:"color_transfer"`
 	Width          int    `json:"width"`
 	Height         int    `json:"height"`
+	Channels       int    `json:"channels"`
 	Disposition    struct {
 		AttachedPic int `json:"attached_pic"`
 	} `json:"disposition"`
@@ -200,7 +202,7 @@ func scaleQuality(quality, low, normal, high int) int {
 	return (normal*(100-quality) + high*(quality-DefaultQuality) + width/2) / width
 }
 
-func (m mediaInfo) ffmpegArgs(src, dst string, quality int) []string {
+func (m mediaInfo) ffmpegArgs(src, dst string, quality int, preset string) []string {
 	args := []string{"-hide_banner", "-v", "error", "-xerror", "-nostdin", "-n", "-protocol_whitelist", "file", "-i", src, "-map", "0:" + strconv.Itoa(m.video.Index)}
 	switch m.kind {
 	case kindJPEG:
@@ -208,15 +210,38 @@ func (m mediaInfo) ffmpegArgs(src, dst string, quality int) []string {
 	case kindPNG:
 		args = append(args, "-frames:v", "1", "-c:v", "png", "-compression_level", "9", "-update", "1")
 	case kindWebP:
-		args = append(args, "-frames:v", "1", "-c:v", "libwebp", "-quality", strconv.Itoa(quality), "-compression_level", "4")
+		args = append(args, "-frames:v", "1", "-c:v", "libwebp", "-quality", strconv.Itoa(quality), "-compression_level", "6")
 	case kindVideo:
+		if !IsValidVideoPreset(preset) {
+			preset = DefaultVideoPreset
+		}
 		args = append(args, "-vf", "pad=ceil(iw/2)*2:ceil(ih/2)*2", "-c:v", "libx264", "-pix_fmt", "yuv420p",
-			"-crf", strconv.Itoa(scaleQuality(quality, 40, 23, 16)), "-preset", "medium", "-movflags", "+faststart")
+			"-crf", strconv.Itoa(scaleQuality(quality, 40, 23, 16)), "-preset", preset, "-movflags", "+faststart")
 		if m.audio != nil {
-			args = append(args, "-map", "0:"+strconv.Itoa(m.audio.Index), "-c:a", "aac", "-b:a", "128k")
+			args = append(args, "-map", "0:"+strconv.Itoa(m.audio.Index), "-c:a", "aac", "-b:a", audioBitrate(m.audio))
 		}
 	}
 	return append(args, dst)
+}
+
+// Preset values for video encoding. They are a curated subset of the libx264
+// preset names: slower presets trade encoding time for smaller files, and the
+// default matches the historical behavior.
+const DefaultVideoPreset = "medium"
+
+var VideoPresets = []string{"fast", "medium", "slow", "veryslow"}
+
+func IsValidVideoPreset(preset string) bool {
+	return slices.Contains(VideoPresets, preset)
+}
+
+// Mono audio tracks reach transparent quality well below the stereo bitrate.
+// Unknown channel counts conservatively keep the stereo bitrate.
+func audioBitrate(audio *streamInfo) string {
+	if audio != nil && audio.Channels == 1 {
+		return "96k"
+	}
+	return "128k"
 }
 
 func (m mediaInfo) validates(out mediaInfo) error {

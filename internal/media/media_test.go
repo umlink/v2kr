@@ -185,7 +185,7 @@ func TestVideoTranscodeWithRealFFmpeg(t *testing.T) {
 			if _, err := commandOutput(ctx, tools.ffmpeg, args...); err != nil {
 				t.Fatalf("generate test video: %v", err)
 			}
-			result, err := tools.ProcessDirectory(ctx, inDir, outDir, DefaultQuality, nil)
+			result, err := tools.ProcessDirectory(ctx, inDir, outDir, DefaultQuality, DefaultVideoPreset, nil)
 			if err != nil || result.Compressed != 1 || result.Saved <= 0 {
 				t.Fatalf("result=%+v err=%v", result, err)
 			}
@@ -194,6 +194,9 @@ func TestVideoTranscodeWithRealFFmpeg(t *testing.T) {
 			if err != nil || info.video.Codec != "h264" || info.video.PixelFormat != "yuv420p" ||
 				(info.audio != nil) != tt.audio || (info.audio != nil && info.audio.Codec != "aac") {
 				t.Fatalf("probe %+v err=%v", info, err)
+			}
+			if info.audio != nil && info.audio.Channels != 1 {
+				t.Errorf("sine source is mono, got %d channels", info.audio.Channels)
 			}
 			if _, err := commandOutput(ctx, tools.ffmpeg, "-v", "error", "-xerror", "-nostdin", "-i", out,
 				"-f", "null", "-"); err != nil {
@@ -215,12 +218,64 @@ func TestEncoderQualityMapping(t *testing.T) {
 		{kindVideo, "-crf", [3]string{"40", "23", "16"}},
 	} {
 		for i, quality := range []int{1, DefaultQuality, 100} {
-			args := (mediaInfo{kind: tt.kind}).ffmpegArgs("source", "target", quality)
+			args := (mediaInfo{kind: tt.kind}).ffmpegArgs("source", "target", quality, DefaultVideoPreset)
 			index := slices.Index(args, tt.flag)
 			if index < 0 || index == len(args)-1 || args[index+1] != tt.values[i] {
 				t.Errorf("%s quality=%d: want %s %s, got %v", tt.kind, quality, tt.flag, tt.values[i], args)
 			}
 		}
+	}
+}
+
+func assertArgValue(t *testing.T, args []string, flag, want string) {
+	t.Helper()
+	index := slices.Index(args, flag)
+	if index < 0 || index == len(args)-1 || args[index+1] != want {
+		t.Errorf("want %s %s, got %v", flag, want, args)
+	}
+}
+
+func TestWebPCompressionLevel(t *testing.T) {
+	args := (mediaInfo{kind: kindWebP}).ffmpegArgs("source", "target", DefaultQuality, "")
+	assertArgValue(t, args, "-compression_level", "6")
+}
+
+func TestVideoPresetPassThrough(t *testing.T) {
+	for _, preset := range VideoPresets {
+		args := (mediaInfo{kind: kindVideo}).ffmpegArgs("source", "target", DefaultQuality, preset)
+		assertArgValue(t, args, "-preset", preset)
+	}
+	args := (mediaInfo{kind: kindVideo}).ffmpegArgs("source", "target", DefaultQuality, "")
+	assertArgValue(t, args, "-preset", DefaultVideoPreset)
+}
+
+func TestDefaultVideoArgsMatchBaseline(t *testing.T) {
+	want := []string{"-hide_banner", "-v", "error", "-xerror", "-nostdin", "-n", "-protocol_whitelist", "file",
+		"-i", "source", "-map", "0:0", "-vf", "pad=ceil(iw/2)*2:ceil(ih/2)*2", "-c:v", "libx264", "-pix_fmt", "yuv420p",
+		"-crf", "23", "-preset", "medium", "-movflags", "+faststart", "target"}
+	got := (mediaInfo{kind: kindVideo, video: streamInfo{Index: 0}}).ffmpegArgs("source", "target", DefaultQuality, DefaultVideoPreset)
+	if !slices.Equal(got, want) {
+		t.Errorf("default preset changed the baseline video args:\n got %v\nwant %v", got, want)
+	}
+}
+
+func TestAudioBitrateByChannels(t *testing.T) {
+	for _, tt := range []struct {
+		channels int
+		want     string
+	}{
+		{1, "96k"},
+		{2, "128k"},
+		{6, "128k"},
+		{0, "128k"},
+	} {
+		info := mediaInfo{kind: kindVideo, audio: &streamInfo{Index: 1, Channels: tt.channels}}
+		args := info.ffmpegArgs("source", "target", DefaultQuality, DefaultVideoPreset)
+		assertArgValue(t, args, "-b:a", tt.want)
+	}
+	silent := mediaInfo{kind: kindVideo}
+	if slices.Contains(silent.ffmpegArgs("source", "target", DefaultQuality, DefaultVideoPreset), "-b:a") {
+		t.Errorf("silent video must not get an audio bitrate")
 	}
 }
 

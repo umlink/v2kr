@@ -123,6 +123,48 @@ func TestInvalidQualityFailsBeforeLookingUpTools(t *testing.T) {
 	}
 }
 
+func TestInvalidPresetFailsBeforeLookingUpTools(t *testing.T) {
+	for _, args := range [][]string{
+		{"--preset", "foo"}, {"--preset", "ultrafast"}, {"--preset", "Placebo"}, {"--preset"}, {"--preset="},
+	} {
+		var stderr bytes.Buffer
+		lookup := func(string) (string, error) {
+			t.Fatalf("tool lookup happened with invalid arguments %v", args)
+			return "", nil
+		}
+		if code := Run(context.Background(), args, &bytes.Buffer{}, &stderr, lookup); code != 2 || !strings.Contains(stderr.String(), "preset") {
+			t.Fatalf("args=%v exit=%d stderr=%s", args, code, &stderr)
+		}
+	}
+}
+
+func TestValidPresetReachesToolLookup(t *testing.T) {
+	for _, preset := range media.VideoPresets {
+		var stderr bytes.Buffer
+		looked := false
+		code := Run(context.Background(), []string{"--preset", preset}, &bytes.Buffer{}, &stderr, func(string) (string, error) {
+			looked = true
+			return "", errors.New("test stops before media processing")
+		})
+		if code != 2 || !looked {
+			t.Fatalf("preset=%s exit=%d did not reach tool lookup: %s", preset, code, &stderr)
+		}
+	}
+}
+
+func TestUsageMentionsPreset(t *testing.T) {
+	var stderr bytes.Buffer
+	if code := Run(context.Background(), []string{"--help"}, &bytes.Buffer{}, &stderr, nil); code != 0 {
+		t.Fatalf("--help exit=%d", code)
+	}
+	if !strings.Contains(stderr.String(), "--preset {fast|medium|slow|veryslow}") {
+		t.Fatalf("usage is missing the preset enumeration: %s", &stderr)
+	}
+	if !strings.Contains(stderr.String(), "(default medium)") {
+		t.Fatalf("usage is missing the preset default: %s", &stderr)
+	}
+}
+
 func TestQualityAliases(t *testing.T) {
 	for _, args := range [][]string{
 		{"-q", "65"},
