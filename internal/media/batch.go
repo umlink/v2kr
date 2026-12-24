@@ -33,7 +33,7 @@ type Totals struct {
 	Saved                       int64
 }
 
-func (t Processor) ProcessDirectory(ctx context.Context, input, output string, quality int, report func(FileResult)) (Totals, error) {
+func (t Processor) ProcessDirectory(ctx context.Context, input, output string, quality int, preset string, report func(FileResult)) (Totals, error) {
 	var result Totals
 	input, err := filepath.Abs(input)
 	if err != nil {
@@ -80,7 +80,7 @@ func (t Processor) ProcessDirectory(ctx context.Context, input, output string, q
 		default:
 			src := filepath.Join(input, name)
 			dst := filepath.Join(output, outputName(name, kind))
-			file.Before, file.After, file.Err = t.compress(ctx, src, dst, kind, quality)
+			file.Before, file.After, file.Err = t.compress(ctx, src, dst, kind, quality, preset)
 			switch {
 			case ctx.Err() != nil:
 				return result, ctx.Err()
@@ -115,7 +115,7 @@ func outputName(name string, kind mediaKind) string {
 	return strings.TrimSuffix(name, filepath.Ext(name)) + ".mp4"
 }
 
-func (t Processor) compress(ctx context.Context, src, dst string, kind mediaKind, quality int) (before, after int64, err error) {
+func (t Processor) compress(ctx context.Context, src, dst string, kind mediaKind, quality int, preset string) (before, after int64, err error) {
 	switch _, err := os.Lstat(dst); {
 	case err == nil:
 		return 0, 0, fmt.Errorf("%w: output already exists", fs.ErrExist)
@@ -142,7 +142,7 @@ func (t Processor) compress(ctx context.Context, src, dst string, kind mediaKind
 		err = errors.Join(err, os.RemoveAll(dir))
 	}()
 	temp := filepath.Join(dir, "output"+kind.outputExtension())
-	if _, err := commandOutput(ctx, t.ffmpeg, input.ffmpegArgs(src, temp, quality)...); err != nil {
+	if _, err := commandOutput(ctx, t.ffmpeg, input.ffmpegArgs(src, temp, quality, preset)...); err != nil {
 		return 0, 0, err
 	}
 	info, err := os.Stat(temp)

@@ -6,9 +6,33 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"strings"
 
 	"github.com/umlink/v2kr/internal/media"
 )
+
+// presetValue keeps --preset a controlled enumeration: an invalid value makes
+// flag.Parse fail, which prints the error plus usage and exits with code 2.
+type presetValue struct {
+	value string
+}
+
+// An empty String lets the flag package distinguish the zero value from the
+// registered default, so PrintDefaults shows "(default medium)" in --help.
+func (p *presetValue) String() string {
+	if p == nil {
+		return ""
+	}
+	return p.value
+}
+
+func (p *presetValue) Set(raw string) error {
+	if !media.IsValidVideoPreset(raw) {
+		return fmt.Errorf("choose from %s", strings.Join(media.VideoPresets, ", "))
+	}
+	p.value = raw
+	return nil
+}
 
 func Run(ctx context.Context, args []string, stdout, stderr io.Writer, lookPath func(string) (string, error)) int {
 	if len(args) > 0 && args[0] == "batch" {
@@ -19,8 +43,10 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer, lookPath 
 	output := flags.String("out", "v2kr", "directory for smaller copies, relative to the current directory")
 	quality := flags.Int("quality", media.DefaultQuality, "quality from 1 to 100 (higher retains more detail; PNG unchanged)")
 	flags.IntVar(quality, "q", media.DefaultQuality, "alias for --quality")
+	preset := &presetValue{value: media.DefaultVideoPreset}
+	flags.Var(preset, "preset", fmt.Sprintf("video encoding preset: %s (slower means smaller files; images ignore it)", strings.Join(media.VideoPresets, "|")))
 	flags.Usage = func() {
-		fmt.Fprintln(flags.Output(), "Usage: v2kr batch [--out OUTPUT_DIR] [--quality 1-100 | -q 1-100] [INPUT_DIR]")
+		fmt.Fprintln(flags.Output(), "Usage: v2kr batch [--out OUTPUT_DIR] [--quality 1-100 | -q 1-100] [--preset {fast|medium|slow|veryslow}] [INPUT_DIR]")
 		flags.PrintDefaults()
 	}
 	if err := flags.Parse(args); err != nil {
@@ -46,7 +72,7 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer, lookPath 
 	if flags.NArg() == 1 {
 		input = flags.Arg(0)
 	}
-	result, err := tools.ProcessDirectory(ctx, input, *output, *quality, func(file media.FileResult) {
+	result, err := tools.ProcessDirectory(ctx, input, *output, *quality, preset.value, func(file media.FileResult) {
 		switch file.Status {
 		case media.Compressed:
 			fmt.Fprintf(stdout, "OK %q: %d B -> %d B\n", file.Name, file.Before, file.After)

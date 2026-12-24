@@ -28,7 +28,7 @@ These examples assume the executable is on PATH. You can also invoke it by its f
 ## CLI reference
 
 ```text
-v2kr batch [--out OUTPUT_DIR] [--quality 1-100 | -q 1-100] [INPUT_DIR]
+v2kr batch [--out OUTPUT_DIR] [--quality 1-100 | -q 1-100] [--preset {fast|medium|slow|veryslow}] [INPUT_DIR]
 v2kr batch --help
 ```
 
@@ -37,6 +37,7 @@ v2kr batch --help
 | `INPUT_DIR` | Current working directory | Scans one directory, not its subdirectories. Omit the argument or pass exactly one directory. Quote paths containing spaces. |
 | `--out OUTPUT_DIR` | `./v2kr/` | Writes smaller copies to this directory and creates it if needed. Relative paths are resolved from the current working directory, not from `INPUT_DIR`. The destination must be different from the input directory. |
 | `--quality N`, `-q N`, `--q N` | `80` | Accepts integers from `1` to `100`. Lower values favor smaller files; higher values favor detail for JPEG, WebP, and H.264 video. It is not a compression percentage, target size, or lossless switch. PNG is unaffected. |
+| `--preset {fast\|medium\|slow\|veryslow}` | `medium` | H.264 video encoding preset. Slower presets produce smaller video files but take longer to encode; images ignore this flag. An unknown value is rejected with exit code `2`. |
 | `-h`, `--help` | — | Shows usage without scanning media or requiring FFmpeg. |
 
 **Put flags before `INPUT_DIR`.** If a file named `v2kr` already occupies the default output path, pick another path with `--out`.
@@ -53,6 +54,9 @@ v2kr batch -q 60 --out "./compressed" "./trip photos"
 
 # Retain more detail; skip any result that is not smaller than the original
 v2kr batch --quality 90
+
+# Spend more time encoding videos for smaller files
+v2kr batch --preset slow
 ```
 
 ## Installation
@@ -110,7 +114,7 @@ Install the v2kr v0.3.0 portable release on this computer. Do not query the GitH
 | Input | Output |
 | --- | --- |
 | JPEG (`.jpg`, `.jpeg`), static PNG, static WebP | Same format and exact filename, including extension case. PNG is lossless; supported PNG and WebP transparency is retained. |
-| Ordinary SDR MP4, MOV, MKV | H.264 MP4 (`yuv420p`), with AAC if the source has audio. The stem is unchanged; the extension is `.mp4`. |
+| Ordinary SDR MP4, MOV, MKV | H.264 MP4 (`yuv420p`), with AAC audio if the source has audio (96 kbps for mono sources, 128 kbps otherwise). The stem is unchanged; the extension is `.mp4`. |
 | Animated images, HEIC, HDR or high-bit-depth video, extra audio or video tracks, subtitles | Skipped rather than silently flattened, tone-mapped, or stripped. |
 
 ## File safety and batch results
