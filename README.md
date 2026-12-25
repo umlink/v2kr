@@ -10,7 +10,7 @@ Keep the smaller copies. Leave your originals untouched.
 [![Build and release](https://github.com/umlink/v2kr/actions/workflows/release.yml/badge.svg?branch=main)](https://github.com/umlink/v2kr/actions/workflows/release.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-[Download](https://github.com/umlink/v2kr/releases) · [Quick start](#quick-start) · [CLI reference](#cli-reference) · [Supported formats](#supported-formats) · [Install with an AI assistant](#install-with-an-ai-assistant)
+[Download](https://github.com/umlink/v2kr/releases) · [Quick start](#quick-start) · [Local web interface](#local-web-interface-本地网页版) · [CLI reference](#cli-reference) · [Supported formats](#supported-formats) · [Install with an AI assistant](#install-with-an-ai-assistant)
 
 </div>
 
@@ -24,6 +24,35 @@ v2kr batch --quality 65 --out ./compressed ./media
 ```
 
 These examples assume the executable is on PATH. You can also invoke it by its full path: use `& "C:\path\to\v2kr.exe" batch` in PowerShell or `"/path/to/v2kr" batch` on macOS.
+
+## Local web interface (本地网页版)
+
+Prefer a window over a terminal? The release ZIPs include a double-click launcher for a local web page that does everything `batch` does — selecting files and folders, picking an output directory, setting a quality slider, and showing per-file results.
+
+```sh
+v2kr serve
+```
+
+You can also double-click `v2kr-web.bat` (Windows) or `v2kr-web.command` (macOS) in the extracted ZIP folder. The command above and the launchers are equivalent.
+
+**How it works**
+
+- 启动后自动打开默认浏览器。服务只绑定本机 `127.0.0.1`，端口由系统自动分配（占用端口时自动换一个）；启动窗口会显示实际地址（例如 `http://127.0.0.1:51820/?token=…`）并提供复制与重新打开入口。若浏览器未自动打开，把该地址复制到浏览器即可。
+- 页面完全离线运行，媒体文件全程留在本机，不上传网络。每次访问需要启动窗口给出的会话令牌；来自其他网站或局域网的请求会被拒绝。
+- 素材通过系统选择器添加（文件或文件夹，可跨目录分次追加；文件夹仅扫描当前层，不含子目录），逐项勾选后开始压缩。输出目录默认为单一来源目录下的 `v2kr` 子目录；跨目录素材需手动选择一个统一输出目录，且不能与任何来源目录相同。
+- 压缩过程中可以关闭浏览器或刷新页面，任务照常进行；重新打开同一地址即可查看进度或最近一批结果。空闲时服务不会自动退出，直到你手动退出；退出后磁盘上的输出文件全部保留。
+- 退出方式：点击页面右上角「退出本地服务」，或直接关闭启动窗口。压缩进行中退出会先要求确认，确认后中止任务并清理未完成的文件（已完成的结果保留）。
+- 压缩规则与 CLI 完全一致：只保留更小且校验通过的副本，不覆盖原件与已有输出；单文件失败不影响后续文件。
+
+**常见问题**
+
+- **浏览器没有自动打开**：复制启动窗口中的地址到浏览器手动访问；必要时点击页面上的「重新打开」。
+- **提示缺少 FFmpeg/ffprobe**：说明可执行文件旁边缺少 `bin/` 目录，请使用完整发行包重新解压，或安装 FFmpeg。
+- **无法开始压缩**：检查输出目录的选择（跨目录素材必须先选统一输出目录）、输出目录不能是来源目录本身、且必须可写。
+- **macOS 拦截 `v2kr-web.command`**：发行包未经公证。若 macOS 弹出安全提示，请在提示中确认允许，或先在终端执行 `xattr -d com.apple.quarantine v2kr-web.command` 后再双击；保持系统安全防护开启。
+- **页面打不开或令牌失效**：从启动窗口给出的最新地址进入；直接输入 `http://127.0.0.1:<其他端口>` 会因 Host 或令牌校验被拒绝。
+
+The `serve` command takes no options; the port and token are always generated at startup. The CLI (`batch`) is unchanged.
 
 ## CLI reference
 
@@ -137,11 +166,20 @@ go vet ./...
 
 The integration tests generate local media fixtures and require FFmpeg and ffprobe for the relevant cases. No sample media is checked into the repository.
 
+Building the local web interface requires Node.js; the committed `internal/web/dist/` bundle keeps `go build` and `go test` working without it:
+
+```sh
+cd web && npm ci && npm run build   # writes internal/web/dist
+```
+
 | Path | Responsibility |
 | --- | --- |
 | `main.go` | Module-root entry point for `go install` |
 | `internal/cli/` | Flags, terminal output, and exit codes |
 | `internal/media/` | Media probes, encoders, batching, and output protection |
+| `internal/web/` | Local web service, embedded UI bundle, and session guard |
+| `web/` | Front-end source for the local web interface (React + Vite) |
+| `launchers/` | Double-click launchers packaged into the release ZIPs |
 | `.github/workflows/` | Build, test, and release recipes |
 
 ## License

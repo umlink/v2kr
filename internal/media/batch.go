@@ -12,6 +12,13 @@ import (
 
 var errNotSmaller = errors.New("not smaller")
 
+// Outcome sentinels surfaced for callers that classify results themselves;
+// they wrap the same values ProcessDirectory and ProcessFile return.
+var (
+	ErrUnsupported = errUnsupported
+	ErrNotSmaller  = errNotSmaller
+)
+
 type Status uint8
 
 const (
@@ -106,6 +113,56 @@ func (t Processor) ProcessDirectory(ctx context.Context, input, output string, q
 		}
 	}
 	return result, ctx.Err()
+}
+
+// KindForName reports the media kind of a file extension: "jpeg", "png",
+// "webp", or "video" for supported files, "" for everything else. It mirrors
+// the kind detection that ProcessDirectory applies to every directory entry.
+func KindForName(ext string) string {
+	if kind := kindForName(ext); kind != "" {
+		return string(kind)
+	}
+	return ""
+}
+
+// OutputName returns the output file name for a source file of the given
+// kind: videos are renamed to .mp4, images keep their original name. Unknown
+// kinds keep the name unchanged, matching how unsupported files are skipped.
+func OutputName(name, kind string) string {
+	return outputName(name, mediaKind(kind))
+}
+
+// ProcessFile compresses one source file to dst with the same detection,
+// compression, and outcome rules as ProcessDirectory: only a smaller, verified
+// copy is published, an existing dst is never replaced, and the temporary
+// encoding directory is removed even when the context is canceled. The status
+// follows the batch semantics: Compressed for a published copy, Skipped for
+// existing outputs, unsupported media, or not-smaller results, and Failed
+// otherwise. A canceled context reports the context error.
+func (t Processor) ProcessFile(ctx context.Context, src, dst string, quality int, preset string) (before, after int64, status Status, err error) {
+	name := filepath.Base(src)
+	kind := kindForName(filepath.Ext(name))
+	if kind == "" {
+		return 0, 0, Skipped, errors.New("unsupported extension")
+	}
+	info, err := os.Lstat(src)
+	if err != nil {
+		return 0, 0, Failed, err
+	}
+	if !info.Mode().IsRegular() {
+		return 0, 0, Skipped, errors.New("not a regular file")
+	}
+	before, after, err = t.compress(ctx, src, dst, kind, quality, preset)
+	switch {
+	case ctx.Err() != nil:
+		return before, after, Failed, ctx.Err()
+	case err == nil:
+		return before, after, Compressed, nil
+	case errors.Is(err, errUnsupported), errors.Is(err, errNotSmaller), errors.Is(err, fs.ErrExist):
+		return before, after, Skipped, err
+	default:
+		return before, after, Failed, err
+	}
 }
 
 func outputName(name string, kind mediaKind) string {
